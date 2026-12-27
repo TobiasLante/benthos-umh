@@ -345,9 +345,7 @@ func (g *OPCUAInput) BrowseAndSubscribeIfNeeded(ctx context.Context) error {
 	if g.SubscribeEnabled {
 		g.Log.Infof("Subscription is enabled, therefore start subscribing to the selected notes...")
 
-		g.Subscription, err = g.Client.Subscribe(ctx, &opcua.SubscriptionParameters{
-			Interval: opcua.DefaultSubscriptionInterval,
-		}, g.SubNotifyChan)
+		g.Subscription, err = g.Client.Subscribe(ctx, subscriptionParameters(g.SessionTimeout), g.SubNotifyChan)
 		if err != nil {
 			g.Log.Errorf("Subscribing failed: %s", err)
 			_ = g.Close(ctx) // ensure that if something fails here, the connection is always safely closed
@@ -789,4 +787,20 @@ func (g *OPCUAInput) canSkipDiscovery() bool {
 		}
 	}
 	return true
+}
+
+// subscriptionParameters asks for a keep-alive at least three times within the session timeout (milliseconds; 0: the plugin's SessionTimeout).
+// While no value changes, the server's keep-alive and the publish request that follows it are all that keeps the session alive: with the
+// library's default of 300 s a session of 10 s ended at every pause of the machine.
+func subscriptionParameters(sessionTimeoutMs int) *opcua.SubscriptionParameters {
+	session := SessionTimeout
+	if sessionTimeoutMs > 0 {
+		session = time.Duration(sessionTimeoutMs) * time.Millisecond
+	}
+	count := min(max(session/3/opcua.DefaultSubscriptionInterval, 1), opcua.DefaultSubscriptionMaxKeepAliveCount)
+	return &opcua.SubscriptionParameters{
+		Interval:          opcua.DefaultSubscriptionInterval,
+		LifetimeCount:     opcua.DefaultSubscriptionLifetimeCount,
+		MaxKeepAliveCount: uint32(count),
+	}
 }
